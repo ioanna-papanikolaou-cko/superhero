@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""The `superhero` command: runs skills/superhero/superhero.py from this checkout,
+wherever the command is linked from (install.sh links it into ~/.local/bin)."""
+import os
+import runpy
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+app = os.path.join(here, "..", "skills", "superhero", "superhero.py")
+sys.argv[0] = app
+runpy.run_path(app, run_name="__main__")

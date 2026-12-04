@@ -22,12 +22,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import config
+import headless
 import jobs
 import merge
 import metrics
 import prs
 import render
 import second_review
+import settings
 import shift
 import spacelift
 from window import compute_window, local_now
@@ -220,7 +222,7 @@ def new_state(model: dict, org: str, squads: list[str], kept: dict | None = None
         board.finish("recap", now=_parse_iso(kept["recap"].get("at")))
     return {"model": model, "org": org, "repo_map": {}, "squads": squads, "board": board,
             "metrics": {}, "warm": threading.Event(), "live_lock": threading.Lock(),
-            "first_refresh": True}
+            "first_refresh": True, "costs": headless.load_costs()}
 
 
 def _store_live(state: dict, payload: dict) -> None:
@@ -302,7 +304,8 @@ def view_model(state: dict) -> dict:
     board = state["board"]
     return {**state["model"], "served": True, "jobs": board.snapshot(),
             "listening": board.listening(), "metrics": state["metrics"],
-            "token": state.get("token")}
+            "token": state.get("token"), "costs": state.get("costs") or {},
+            "background": "runner" in state}
 
 
 def state_payload(state: dict) -> dict:
@@ -384,6 +387,8 @@ def _run_job(state: dict, body: dict) -> None:
 def _cancel_job(state: dict, body: dict) -> None:
     job = body.get("job", "")
     state["board"].cancel(job)
+    if "runner" in state:
+        state["runner"].cancel(job)
     if job == "metrics":
         m = state["metrics"]
         m["run_id"] = m.get("run_id", 0) + 1  # stops the PR thread at its next month
@@ -420,6 +425,29 @@ def _job_result(state: dict, body: dict) -> dict:
             shift.save(job, {"section": section, "checked_at": datetime.now().isoformat(timespec="seconds")})
     state["board"].finish(job, error=error)
     return {"ok": True}
+
+
+def post_background(state: dict, job: str, payload=None, error: str | None = None,
+                    cost: float | None = None) -> None:
+    """A background run's result, posted as `jobs.py done/fail` would. A result
+    the server rejects still ends the job (as a failure), never leaves it running."""
+    if cost is not None:
+        state.setdefault("costs", {})[job] = {"usd": round(cost, 2),
+                                              "at": datetime.now().isoformat(timespec="seconds")}
+    out = _job_result(state, {"job": job, "payload": payload, "error": error})
+    if not out.get("ok") and job in jobs.JOBS:
+        state["board"].finish(job, error=out.get("error") or "the result was rejected")
+
+
+def start_background(state: dict, bg: dict | None = None) -> bool:
+    """Run the Slack jobs with `claude -p` when the settings ask for it."""
+    bg = bg or settings.load()["background"]
+    if not bg.get("enabled") or "board" not in state:
+        return False
+    runner = headless.Runner(state, lambda job, **kw: post_background(state, job, **kw), bg=bg)
+    state["runner"] = runner
+    runner.start()
+    return True
 
 
 def _shown_head(state: dict, url: str) -> str | None:
@@ -545,6 +573,9 @@ def _route_post(path: str, host: str, body: bytes, state: dict):
         return _json(merge.rerun_failed(urls, state["org"]))
     if p == "/login/spacelift":
         return _json(_start_login(state))
+    if p == "/shutdown" and callable(state.get("shutdown")):
+        threading.Thread(target=state["shutdown"], daemon=True).start()
+        return _json({"ok": True})
     if "board" in state:
         if p == "/jobs/run":
             _run_job(state, data)
@@ -619,16 +650,23 @@ def serve(state: dict, idle_minutes: int = 120, port: int = 0, open_browser: boo
         idle["timer"].start()
 
     url = f"http://localhost:{httpd.server_address[1]}/"
+    state["shutdown"] = httpd.shutdown
     jobs.write_port_file(url, os.getpid(), state["token"])
     print(url, flush=True)
     _bump()
+    if start_background(state):
+        print("background Slack jobs: on (claude -p)", flush=True)
     if "warm" in state:
         threading.Thread(target=warm, args=(state,), daemon=True).start()
-    if open_browser:
+    if open_browser and not os.environ.get("SUPERHERO_NO_BROWSER"):
         webbrowser.open(url)
     try:
         httpd.serve_forever()
     finally:
+        if "runner" in state:
+            state["runner"].stopped.set()
+            for job in list(state["runner"].procs):
+                state["runner"].cancel(job)
         if idle["timer"]:
             idle["timer"].cancel()
         httpd.server_close()

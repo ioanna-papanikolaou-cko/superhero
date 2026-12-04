@@ -66,7 +66,8 @@ profile.
 python3 server.py          # run in the background; prints http://localhost:<port>/
 ```
 
-Run it **in the background** — it serves until ~2h idle. It prints the URL and
+(The superhero may already have started it from a terminal with `superhero
+start`; that's the same server.) Run it **in the background** — it serves until ~2h idle. It prints the URL and
 opens the browser at once; PRs and drifts load into the page a few seconds
 later. If a dashboard for this profile is already running it prints that URL
 with `(already running)` and exits, which is fine.
@@ -101,6 +102,10 @@ prints one job per line: `alerts`, `questions`, `leftovers`, `recap`, or
    ```
 
 3. Start `python3 jobs.py wait` in the background again.
+
+If the superhero turned on background Slack jobs (`superhero setup`), the server
+also runs jobs itself with `claude -p`; whichever of you takes a job first does
+it, so a `wait` may simply return nothing for a while.
 
 Keep this loop going for the whole shift. Stop when `wait` prints
 `server stopped` (the dashboard idled out; re-run `/superhero` to restart it).
@@ -239,8 +244,9 @@ Surface what the previous superhero handed over:
 
 - Find the most recent recap in `config.RECAP_CHANNEL` (default profile:
   `issuing-payments`) whose title starts with `🦸 Superhero recap — week of`
-  (`slack_search_public`, keyword "Superhero recap"), by anyone, within ~35
-  days. If none, post `{"rows": [], "note": "no recap in the last 35 days"}`.
+  (`slack_search_public_and_private`, keyword "Superhero recap", `in:#<recap
+  channel>`: the recap channel can be private, e.g. `#issuing-payments`, and the
+  public-only search never sees it), by anyone, within ~35 days. If none, post `{"rows": [], "note": "no recap in the last 35 days"}`.
 - Parse its leftovers block: `python3 resume.py parse <recap.txt>` → a list of
   `{kind,text,url}` items.
 - **Re-validate each against current state** and drop the resolved ones: a `pr`

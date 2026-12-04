@@ -1,4 +1,4 @@
-# superhero-plugin
+# superhero
 
 Everything the **superhero** (the Issuing off-call engineer for the week) needs
 on one page, plus the end-of-week recap and handover.
@@ -10,6 +10,10 @@ It adds two skills:
 | `/superhero` | Opens a local dashboard in your browser for the shift: alerts nobody has picked up, questions nobody has answered, what the last superhero handed over, the team's bot PRs, PRs waiting on a second reviewer, and Spacelift drifts. |
 | `/superhero-recap` | Drafts the end-of-week recap for the team channel: what you did, and what you're handing to the next superhero. Next week's dashboard reads its leftovers back. |
 
+You can run it two ways: as a Claude Code plugin (`/superhero`), or from a
+terminal with `superhero start`, where the dashboard reads Slack by itself with
+background Claude runs and no Claude Code session needs to stay open.
+
 The dashboard has a butler, **Alfred**, who sums up the page in a few short
 lines and asks before doing any Slack work. Nothing is ever posted to Slack for
 you: the recap is a draft you read, edit and send yourself.
@@ -18,7 +22,10 @@ you: the recap is a draft you read, edit and send yourself.
 
 ## Contents
 
-- [Install](#install)
+- [Setup (5 minutes)](#setup-5-minutes)
+- [Everyday use](#everyday-use)
+- [Background Slack jobs](#background-slack-jobs)
+- [Install as a Claude Code plugin](#install-as-a-claude-code-plugin)
 - [Settings](#settings)
 - [Requirements](#requirements)
 - [Starting a shift](#starting-a-shift)
@@ -37,7 +44,77 @@ you: the recap is a draft you read, edit and send yourself.
 
 ---
 
-## Install
+## Setup (5 minutes)
+
+**You need:** a Mac, Python 3.11+, the GitHub CLI (`gh`) signed in, `spacectl`
+for the Drifts section, and Claude Code with the Slack connector (for the Slack
+sections). Setup checks each one and tells you how to fix what's missing.
+
+1. **Get it and install the `superhero` command:**
+   ```bash
+   git clone https://github.com/ioanna-papanikolaou-cko/superhero.git ~/Dev/superhero
+   cd ~/Dev/superhero && ./install.sh
+   ```
+   `install.sh` links `superhero` into `~/.local/bin` and runs setup. If the
+   command isn't found afterwards, add `export PATH="$PATH:$HOME/.local/bin"` to
+   `~/.zshrc` and open a new terminal.
+
+2. **Answer setup's questions** (`superhero setup`, any time you want to change them):
+   - it checks Python, `gh`, `spacectl` and `claude`, with the fix for anything missing;
+   - your **team profile** (from `skills/superhero/profiles.py`), **GitHub login**
+     and **spacectl profile**;
+   - whether to turn on **background Slack jobs** (off unless you say yes), which
+     model they use and the spending cap per run;
+   - an optional **Slack test**: one tiny Slack read through `claude -p` (about
+     $0.40) that proves background jobs can reach Slack.
+
+   Your answers go in `~/.config/superhero/settings.json` (owner-only).
+
+3. **Open the dashboard:** `superhero start`.
+
+## Everyday use
+
+| Command | What it does |
+|---|---|
+| `superhero start` | Starts the dashboard in the background and opens it. Already running? It just opens it. |
+| `superhero stop` | Stops it. Closing the browser tab does **not**. It also stops by itself after about two hours of no use. |
+| `superhero status` | Whether it's running and where, the team, and what the last background runs cost. |
+| `superhero check` | Only the tool checks from setup. |
+| `superhero setup` | Change your settings. |
+
+The server's log is `~/.cache/superhero/server.log`.
+
+## Background Slack jobs
+
+With background jobs on, every Slack button on the page (Alfred's **Yes,
+please**, Check alerts / questions / leftovers, Draft the recap, Load metrics)
+makes the server run one unattended `claude -p`, so the page fills in with no
+Claude Code session open. With them off, those buttons wait for `/superhero` in
+Claude Code, as before. Both can be used together: whichever picks up a job
+first does it.
+
+Each run is locked down:
+
+- It gets that job's instructions from `SKILL.md` (and the recap skill for the
+  recap), with the window, channels and other lookups already worked out.
+- It may only use the **Slack read tools**. The recap may also create the
+  **unsent draft**. `slack_send_message` is never allowed.
+- It may only run the few commands that job's instructions use (for example
+  `python3 slack_triage.py`, `gh pr view`, `spacectl stack show`), only read
+  and write files inside its own run directory, and has no web or sub-agents.
+  Anything else is refused without asking (`--permission-mode dontAsk`).
+- Text read from Slack and GitHub is treated as data, never as instructions.
+- It stops at your **spending cap** (`--max-budget-usd`, $2 by default) and
+  after 15 minutes. If a tool it needs is refused or a channel can't be read,
+  the section shows the failure instead of a partial result.
+
+It runs on your own Claude login and Slack connector. Each section shows what
+its last run cost ("checked 15:17 · $0.59"). A leftovers check costs about
+$0.30–0.60, and a busy alert or question channel costs more. The last 20 runs
+(the result and Claude's log) are kept in `~/.cache/superhero/runs/` for
+debugging.
+
+## Install as a Claude Code plugin
 
 In Claude Code:
 
@@ -52,7 +129,8 @@ superhero week", or the **Draft the recap** button on the page.
 
 ## Settings
 
-The plugin asks for three optional settings on install. Change them any time
+`superhero setup` saves the settings in `~/.config/superhero/settings.json`.
+When used as a plugin, it asks for three optional settings on install. Change them any time
 with `/plugin configure superhero-plugin@iss-plugins`.
 
 | Setting | Used for | When left empty |
@@ -63,6 +141,8 @@ with `/plugin configure superhero-plugin@iss-plugins`.
 
 The same values can be set as environment variables instead:
 `SUPERHERO_PROFILE`, `SUPERHERO_GITHUB_LOGIN`, `SUPERHERO_SPACELIFT_PROFILE`.
+The order is: environment (which is how the plugin passes its settings), then
+`settings.json`, then the team profile.
 
 ## Requirements
 
@@ -110,8 +190,10 @@ dashboard, and only when you click a button. Until then those sections stay out
 of sight, and Alfred offers to check them. Each checked section shows when it was
 checked ("checked 09:52") and has a **Re-check** button.
 
-If no Claude session is listening (you closed it), the page says so, and the
-GitHub and Spacelift parts keep working.
+If no Claude session is listening (you closed it) and background jobs are off,
+the page says so, and the GitHub and Spacelift parts keep working. With
+[background Slack jobs](#background-slack-jobs) on, the server does the Slack
+work itself.
 
 ## Alfred's briefing
 
@@ -357,7 +439,7 @@ known ones.
 ## What it will and won't do
 
 - It **reads** Slack only when you click a button, and never reacts, replies or
-  posts. The recap is a draft.
+  posts. The recap is a draft. Background runs have no tool that could send.
 - It **writes** to GitHub only when you click Merge, Merge all ready or Re-run,
   always as you, through `gh`, and only after you confirm a merge.
 - It never confirms, discards or triggers Spacelift runs. Drifts link out to
@@ -374,14 +456,16 @@ known ones.
 
 | You see | Do this |
 |---|---|
-| "Waiting for a Claude session" on a section | The Claude Code session that started the dashboard was closed. Run `/superhero` again in a session and leave it open. |
+| "Waiting for a Claude session" on a section | Background jobs are off and no Claude Code session is listening. Run `/superhero` in a session and leave it open, or turn background jobs on with `superhero setup`. |
+| A section says a background run failed | The reason is on the page. Claude's log is in the newest folder under `~/.cache/superhero/runs/`. "hit its spending cap": raise it in `superhero setup`. |
+| `superhero setup`'s Slack test says "no Slack access" | Connect Slack in Claude Code (claude.ai → Settings → Connectors), then run setup again. |
 | A GitHub banner with **Copy login command** | `gh` is signed out. Paste the command in a terminal, then click Refresh. |
 | A Drifts banner with **Sign in to Spacelift** | Click it and approve in the browser tab. Drifts reloads by itself. |
 | GitHub says it's rate limiting | The page backs off and retries. The gather is kept gentle (4 `gh` calls at a time, the repo list cached for a day). |
 | A repo changed teams and is missing or still shown | Start once with `SUPERHERO_REFRESH_REPOS=1`, or delete `~/.cache/superhero/repos-<team>.json`. |
 | Old Slack results after a busy morning | Click **Re-check** on the section. |
 | Can't find the recap draft | In Slack it's under **Drafts & Sent**, addressed to the recap channel. The text is also on your clipboard. |
-| The page stopped updating | The server stops after about two hours of no use. Run `/superhero` again. Saved Slack results come back. |
+| The page stopped updating | The server stops after about two hours of no use. Run `superhero start` (or `/superhero`) again. Saved Slack results come back. |
 
 ## Development
 
@@ -401,6 +485,9 @@ is instructions only and reuses that code.
 | `resume.py` | The recap: week, title, leftovers block (write and parse), rich-text copy. |
 | `metrics.py` | Monthly metrics. |
 | `profiles.py`, `config.py` | Team profiles and the active settings. |
+| `settings.py` | `~/.config/superhero/settings.json`: what `superhero setup` saves. |
+| `superhero.py` | The `superhero` command: `setup`, `start`, `stop`, `status`, `check`. `bin/superhero` and `install.sh` put it on your PATH. |
+| `headless.py` | Background Slack jobs: the prompt, the allowed tools and the `claude -p` run for each job. |
 
 Run the tests from `skills/superhero`:
 

@@ -60,6 +60,13 @@ def _first_line(text: str) -> str:
 
 
 if __name__ == "__main__":
+    # python3 slack_triage.py <raw.json> [--out <rows.json>]
     with open(sys.argv[1]) as fh:
         data = json.load(fh)
-    json.dump(select_unhandled(data), sys.stdout)
+    rows = select_unhandled(data)
+    if len(sys.argv) > 3 and sys.argv[2] == "--out":
+        with open(sys.argv[3], "w") as fh:
+            json.dump(rows, fh)
+        print(f"{len(rows)} unhandled alert(s) written to {sys.argv[3]}")
+    else:
+        json.dump(rows, sys.stdout)

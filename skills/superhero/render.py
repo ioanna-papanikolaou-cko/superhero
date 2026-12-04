@@ -1627,7 +1627,15 @@ def _job_btn(key: str, label: str, act: str = "run", quiet: bool = False, tip: s
 
 
 _NO_LISTENER = ('<div class="notice">No Claude session is listening. Run '
-                '<code>/superhero</code> in Claude Code.</div>')
+                '<code>/superhero</code> in Claude Code, or turn on background jobs with '
+                '<code>superhero setup</code>.</div>')
+
+
+def _cost_text(key: str, model: dict) -> str:
+    """" · $0.84" for the job's last background run, or "" when there was none."""
+    c = (model.get("costs") or {}).get(key) or {}
+    usd = c.get("usd")
+    return f" · ${usd:.2f}" if isinstance(usd, (int, float)) else ""
 
 
 def job_section_html(key: str, model: dict) -> str:
@@ -1673,8 +1681,10 @@ def job_section_html(key: str, model: dict) -> str:
         # not checked yet: Alfred asks at the top, so the section waits out of sight
         return f'<div id="{anchor}" class="section is-unchecked" hidden></div>'
 
-    stamp = f'<span class="sec-stamp">checked {escape(job.get("stamp") or "earlier")}</span>'
-    again = stamp + _job_btn(key, "Re-check", quiet=True)
+    cost = _cost_text(key, model) if model.get("background") else ""
+    stamp = f'<span class="sec-stamp">checked {escape(job.get("stamp") or "earlier")}{escape(cost)}</span>'
+    again = stamp + _job_btn(key, "Re-check", quiet=True,
+                             tip=f"Last background run cost{cost[2:]}" if cost else "")
     left_out = (_left_out_html(model.get("questions_excluded") or []) if key == "questions"
                 else _done_html(model.get("leftovers_done") or []) if key == "leftovers" else "")
     if not rows:
@@ -1902,7 +1912,8 @@ def _brief_slack(view: dict) -> tuple[str, str]:
     state = _slack_state(view)
     if state == "nolisten":
         return ("No Claude session is listening, so Slack will have to wait. "
-                    "Run <code>/superhero</code> in Claude Code.", "")
+                    "Run <code>/superhero</code> in Claude Code, or turn on background jobs "
+                    "with <code>superhero setup</code>.", "")
     if state == "busy":
         return ("I'm reading Slack now. A minute or two, no more.", "")
     if state == "ask":

@@ -5,7 +5,9 @@ SUPERHERO_PROFILE environment variable (defaults to profiles.DEFAULT_PROFILE):
 
     export SUPERHERO_PROFILE=my-team
 
-The two per-person fields can be overridden without editing profiles.py:
+`superhero setup` saves the profile and the per-person fields in
+~/.config/superhero/settings.json (see settings.py). The environment still wins,
+and the per-person fields can be overridden without editing profiles.py:
 
     export SUPERHERO_GITHUB_LOGIN=my-login
     export SUPERHERO_SPACELIFT_PROFILE=me
@@ -19,9 +21,10 @@ import subprocess
 from urllib.parse import urlparse
 
 import profiles
+import settings
 
-# Which team profile is active this run.
-PROFILE_NAME = os.environ.get("SUPERHERO_PROFILE") or profiles.DEFAULT_PROFILE
+# Which team profile is active this run: env, then `superhero setup`'s file, then the default.
+PROFILE_NAME = settings.person("team_profile", "SUPERHERO_PROFILE") or profiles.DEFAULT_PROFILE
 try:
     _P = profiles.PROFILES[PROFILE_NAME]
 except KeyError:
@@ -52,7 +55,7 @@ SPACELIFT_ACCOUNT_URL = _P["spacelift_account_url"]
 CUTOFF_HOUR = _P["cutoff_hour"]
 TZ = _P["tz"]
 
-# --- Per-person: env (set from the plugin's settings) > profile > a fallback ---
+# --- Per-person: env (the plugin's settings) > settings.json > profile > a fallback ---
 def _gh_login() -> str:
     """Whoever `gh` is signed in as; "" when gh is missing or signed out."""
     try:
@@ -63,9 +66,9 @@ def _gh_login() -> str:
         return ""
 
 
-GITHUB_LOGIN = (os.environ.get("SUPERHERO_GITHUB_LOGIN") or _P.get("github_login") or _gh_login())
+GITHUB_LOGIN = (settings.person("github_login", "SUPERHERO_GITHUB_LOGIN") or _P.get("github_login") or _gh_login())
 # A spacectl profile name. The server reads with whichever profile is selected;
 # the name only matters for the sign-in button, so the account's own name
 # ("cko-issuing" for cko-issuing.app.spacelift.io) is a fine default.
-SPACELIFT_PROFILE = (os.environ.get("SUPERHERO_SPACELIFT_PROFILE") or _P.get("spacelift_profile")
+SPACELIFT_PROFILE = (settings.person("spacelift_profile", "SUPERHERO_SPACELIFT_PROFILE") or _P.get("spacelift_profile")
                      or (urlparse(SPACELIFT_ACCOUNT_URL).hostname or "spacelift").split(".")[0])
