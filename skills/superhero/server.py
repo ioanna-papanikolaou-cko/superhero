@@ -600,7 +600,7 @@ def _route_post(path: str, host: str, body: bytes, state: dict):
     return 404, "text/plain", b"not found"
 
 
-def serve(state: dict, idle_minutes: int = 120, port: int = 0, open_browser: bool = True) -> None:
+def serve(state: dict, idle_minutes: int = 120, port: int = jobs.PORT, open_browser: bool = True) -> None:
     state.setdefault("token", secrets.token_urlsafe(24))
     """Serve the dashboard on a local port until idle. Blocks until shutdown."""
     idle = {"timer": None}
@@ -639,7 +639,10 @@ def serve(state: dict, idle_minutes: int = 120, port: int = 0, open_browser: boo
             else:
                 self._respond(403, "text/plain", b"forbidden")
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError as err:
+        raise SystemExit(f"can't listen on port {port}: {err} (is another program using it?)") from err
     httpd.daemon_threads = True
 
     def _bump():
@@ -679,21 +682,16 @@ def serve(state: dict, idle_minutes: int = 120, port: int = 0, open_browser: boo
 if __name__ == "__main__":
     import sys
 
-    # Already running for this profile → reuse it instead of starting a second one.
+    # Only `superhero start` launches the server (it passes --serve), so there is
+    # one way in and one address.
+    if "--serve" not in sys.argv[1:]:
+        print("Start the dashboard with: superhero start", file=sys.stderr)
+        sys.exit(2)
     if jobs.alive():
-        existing = jobs.server_url() + "/"
-        print(existing, "(already running)", flush=True)
-        webbrowser.open(existing)
+        print(jobs.server_url() + "/", "(already running)", flush=True)
         sys.exit(0)
 
-    model = {}
-    if len(sys.argv) > 1:
-        with open(sys.argv[1]) as fh:
-            model = json.load(fh)
-    if "window" not in model:
-        s, fresh, e = compute_window(local_now())
-        model["window"] = {
-            "start": s.isoformat(), "end": e.isoformat(), "fresh_start": fresh.isoformat()
-        }
+    s, fresh, e = compute_window(local_now())
+    model = {"window": {"start": s.isoformat(), "end": e.isoformat(), "fresh_start": fresh.isoformat()}}
     shift.pin()  # this dashboard belongs to the week it started in
     serve(new_state(model, config.ORG, config.SPACELIFT_SQUADS, kept=shift.load()))
