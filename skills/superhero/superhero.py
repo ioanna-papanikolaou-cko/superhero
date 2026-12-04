@@ -240,7 +240,7 @@ def cmd_start(open_browser: bool = True, wait_s: float = 15) -> int:
     env = dict(os.environ)
     if not open_browser:
         env["SUPERHERO_NO_BROWSER"] = "1"
-    subprocess.Popen([sys.executable, os.path.join(HERE, "server.py")], cwd=HERE, env=env,
+    proc = subprocess.Popen([sys.executable, os.path.join(HERE, "server.py"), "--serve"], cwd=HERE, env=env,
                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     deadline = time.time() + wait_s
     while time.time() < deadline:
@@ -251,8 +251,10 @@ def cmd_start(open_browser: bool = True, wait_s: float = 15) -> int:
                                               if bg["enabled"] else "off (run /superhero in Claude Code for Slack)"))
             _say("Stop it with: superhero stop")
             return 0
+        if proc.poll() is not None:  # it quit (e.g. the port is taken): no point waiting
+            break
         time.sleep(0.3)
-    _say(f"The dashboard didn't come up. See {_log_file()}")
+    _say(f"The dashboard didn't come up on port {jobs.PORT}. See {_log_file()}")
     return 1
 
 

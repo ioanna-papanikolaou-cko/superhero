@@ -7,12 +7,14 @@ It adds two skills:
 
 | Skill | What it does |
 |---|---|
-| `/superhero` | Opens a local dashboard in your browser for the shift: alerts nobody has picked up, questions nobody has answered, what the last superhero handed over, the team's bot PRs, PRs waiting on a second reviewer, and Spacelift drifts. |
+| `/superhero` | Does the Slack work for the dashboard you started with `superhero start` (alerts nobody has picked up, questions nobody has answered, what the last superhero handed over, the recap, metrics), when you ask for it from the page. It never starts the dashboard. |
 | `/superhero-recap` | Drafts the end-of-week recap for the team channel: what you did, and what you're handing to the next superhero. Next week's dashboard reads its leftovers back. |
 
-You can run it two ways: as a Claude Code plugin (`/superhero`), or from a
-terminal with `superhero start`, where the dashboard reads Slack by itself with
-background Claude runs and no Claude Code session needs to stay open.
+The dashboard always starts from a terminal with `superhero start`, and it is
+always at **http://localhost:8765/**. It shows the team's bot PRs, PRs waiting
+on a second reviewer and Spacelift drifts by itself. For the Slack sections,
+either turn on background jobs (the dashboard reads Slack with unattended Claude
+runs) or keep a Claude Code session running `/superhero`.
 
 The dashboard has a butler, **Alfred**, who sums up the page in a few short
 lines and asks before doing any Slack work. Nothing is ever posted to Slack for
@@ -76,7 +78,7 @@ sections). Setup checks each one and tells you how to fix what's missing.
 
 | Command | What it does |
 |---|---|
-| `superhero start` | Starts the dashboard in the background and opens it. Already running? It just opens it. |
+| `superhero start` | Starts the dashboard in the background at http://localhost:8765/ and opens it. Already running? It just opens it. This is the only way to start it. |
 | `superhero stop` | Stops it. Closing the browser tab does **not**. It also stops by itself after about two hours of no use. |
 | `superhero status` | Whether it's running and where, the team, and what the last background runs cost. |
 | `superhero check` | Only the tool checks from setup. |
@@ -128,8 +130,9 @@ In Claude Code:
 /plugin install superhero-plugin@iss-plugins
 ```
 
-Then start a shift with `/superhero` (or just say "run superhero", "start my
-superhero shift"). For the recap, use `/superhero-recap`, or "recap my
+Then start the dashboard with `superhero start` in a terminal, and run
+`/superhero` (or say "run superhero") if you want this session to do the Slack
+work. For the recap, use `/superhero-recap`, or "recap my
 superhero week", or the **Draft the recap** button on the page.
 
 ## Settings
@@ -166,17 +169,20 @@ The order is: environment (which is how the plugin passes its settings), then
 
 ## Starting a shift
 
-1. Run `/superhero`.
-2. The dashboard opens in your browser straight away
-   (`http://localhost:<port>/`). It's served by a small local server that stops
-   by itself after about two hours of no use. Running `/superhero` again while
-   one is up just gives you its address.
+1. Run `superhero start` in a terminal.
+2. The dashboard opens in your browser straight away, always at
+   http://localhost:8765/. It's served by a small local server that stops by
+   itself after about two hours of no use. Running `superhero start` again
+   while it's up just opens it. If something else is using port 8765, start
+   says so and the log has the details.
 3. Within a few seconds the GitHub and Spacelift sections fill in, and Alfred
    gives you the numbers.
 4. Alfred asks whether to go through Slack. Click **Yes, please** to check
    alerts, questions and leftovers in one go, or pick just one.
-5. Leave the Claude Code session open. It waits for the page's buttons and does
-   the Slack work when you ask for it.
+5. With background jobs off, run `/superhero` in Claude Code and leave the
+   session open. It joins the running dashboard, waits for the page's buttons
+   and does the Slack work when you ask for it. If the dashboard isn't running,
+   it tells you to run `superhero start`.
 
 ## How the page gets its data
 
@@ -389,7 +395,7 @@ says how many of the page's open items it hands over, and any item left out is
 tagged **not in recap** on the page, so you can see what you'd be dropping.
 
 **The handover.** The posted recap is the handover itself. When the next
-superhero runs `/superhero`, the Leftovers section reads its leftovers block and
+superhero starts the dashboard, the Leftovers section reads its leftovers block and
 re-checks each item. Every item keeps its link, so nothing is lost in the fun.
 
 ## Metrics
@@ -470,7 +476,7 @@ known ones.
 | A repo changed teams and is missing or still shown | Start once with `SUPERHERO_REFRESH_REPOS=1`, or delete `~/.cache/superhero/repos-<team>.json`. |
 | Old Slack results after a busy morning | Click **Re-check** on the section. |
 | Can't find the recap draft | In Slack it's under **Drafts & Sent**, addressed to the recap channel. The text is also on your clipboard. |
-| The page stopped updating | The server stops after about two hours of no use. Run `superhero start` (or `/superhero`) again. Saved Slack results come back. |
+| The page stopped updating | The server stops after about two hours of no use. Run `superhero start` again. Saved Slack results come back. |
 
 ## Development
 

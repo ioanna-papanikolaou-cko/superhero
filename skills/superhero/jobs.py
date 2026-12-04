@@ -24,7 +24,6 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-import config
 
 JOBS = ("alerts", "questions", "leftovers", "metrics", "recap")
 ACTIVE = ("queued", "running")
@@ -129,8 +128,12 @@ def _private_dir() -> str:
     return d
 
 
+# The dashboard always listens here, so its address never changes between starts.
+PORT = 8765
+
+
 def port_file() -> str:
-    return os.path.join(_private_dir(), f"server-{config.PROFILE_NAME}.json")
+    return os.path.join(_private_dir(), "server.json")  # one port, so one server
 
 
 def write_port_file(url: str, pid: int, token: str) -> None:
@@ -147,7 +150,7 @@ _LOOPBACK = re.compile(r"^http://(localhost|127\.0\.0\.1):\d+$")
 
 
 def _server() -> tuple[str, str] | None:
-    """(url, token) of this profile's server, or None. Only a loopback URL is trusted."""
+    """(url, token) of the running server, or None. Only a loopback URL is trusted."""
     if os.environ.get("SUPERHERO_URL"):
         url, token = os.environ["SUPERHERO_URL"].rstrip("/"), os.environ.get("SUPERHERO_TOKEN", "")
     else:
@@ -243,7 +246,7 @@ def main(argv: list[str]) -> int:
             print(f"could not reach the dashboard server: {e}", file=sys.stderr)
             return 1
     if cmd == "url":
-        print(server_url() or "not running")
+        print(server_url() if alive() else "not running")
         return 0
     if cmd == "done" and len(rest) == 2:
         with open(rest[1]) as fh:

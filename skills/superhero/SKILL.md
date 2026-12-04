@@ -1,12 +1,14 @@
 ---
 name: superhero
-description: Use when starting or running a superhero / off-call shift - "run superhero", "superhero dashboard", "start my superhero shift", "what's on my superhero plate". Produces a read-only browser dashboard of unhandled off-call alerts, open team PRs, and unanswered Slack questions for the last off-call window. Team scope is configurable per team via profiles.
+description: Use when running a superhero / off-call shift - "run superhero", "superhero dashboard", "start my superhero shift", "what's on my superhero plate". Does the Slack jobs (unhandled alerts, unanswered questions, leftovers, recap, metrics) for the superhero dashboard, which the superhero starts from a terminal with `superhero start`. Never starts the dashboard itself. Team scope is configurable per team via profiles.
 ---
 
 # Superhero shift dashboard
 
-Open the shift dashboard **immediately**, then do Claude work only when the
-superhero asks for it from the page. The page is read-only (no approve / reply /
+The dashboard is started **only** from a terminal with `superhero start`, and it
+always runs at `http://localhost:8765/`. This skill never starts it: it joins the
+running dashboard and does Claude work only when the superhero asks for it from
+the page. The page is read-only (no approve / reply /
 react / ticket); every item links out to Slack or GitHub where the human does
 the work. The **one** action it can take is merging a PR: each PR that is ready
 to merge gets a **Merge** button that confirms, then squash-merges it via
@@ -60,28 +62,22 @@ commented template) — no other file needs editing. Per-person fields
 `SUPERHERO_GITHUB_LOGIN` / `SUPERHERO_SPACELIFT_PROFILE` instead of editing the
 profile.
 
-## 1. Start the dashboard (first, before anything else)
+## 1. Check the dashboard is running (first, before anything else)
 
 ```bash
-python3 server.py          # run in the background; prints http://localhost:<port>/
+python3 jobs.py url        # prints http://localhost:8765 or "not running"
 ```
 
-(The superhero may already have started it from a terminal with `superhero
-start`; that's the same server.) Run it **in the background** — it serves until ~2h idle. It prints the URL and
-opens the browser at once; PRs and drifts load into the page a few seconds
-later. If a dashboard for this profile is already running it prints that URL
-with `(already running)` and exits, which is fine.
+If it prints `not running`, **stop here**: tell the superhero to run
+`superhero start` in a terminal (`superhero setup` first if they never have),
+then run `/superhero` again. Never start `server.py` yourself.
 
-Tell the user the URL. The butler at the top of the page sums up GitHub and
-Spacelift as they load and asks before any Slack work ("Yes, please" queues the
-alerts, questions and leftovers jobs together). Then go straight to step 2. Spacelift uses the **currently-selected**
-`spacectl` profile, so the superhero must have run
-`spacectl profile select <their profile>` once. A **Spacelift auth lapse shows a
-"Sign in to Spacelift" button** in the Drifts banner: the server runs
-`spacectl profile login --method browser` (no terminal input), the superhero
-approves in the browser tab, and Drifts reloads by itself — you do nothing. A
-**gh auth lapse** shows a "Copy login command" button instead (gh's login needs
-a terminal); the superhero pastes it and hits **Refresh**.
+If it is running, tell the user the URL and go straight to step 2. The butler
+at the top of the page sums up GitHub and Spacelift as they load and asks before
+any Slack work ("Yes, please" queues the alerts, questions and leftovers jobs
+together). Spacelift and gh sign-in problems are handled on the page itself
+(a "Sign in to Spacelift" button, or a "Copy login command" button for gh): you
+do nothing for them.
 
 ## 2. Wait for a button, do the job, post it, wait again
 
@@ -108,7 +104,8 @@ also runs jobs itself with `claude -p`; whichever of you takes a job first does
 it, so a `wait` may simply return nothing for a while.
 
 Keep this loop going for the whole shift. Stop when `wait` prints
-`server stopped` (the dashboard idled out; re-run `/superhero` to restart it).
+`server stopped` (the dashboard idled out or was stopped): tell the superhero to
+run `superhero start` again, then `/superhero`.
 While you are working on one job the page shows any other clicked job as
 queued; the next `wait` returns it immediately.
 
