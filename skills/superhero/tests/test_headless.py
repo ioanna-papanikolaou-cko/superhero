@@ -38,6 +38,9 @@ def test_only_the_recap_may_draft_and_nothing_may_send(tmp_path):
 
 def test_command_is_unattended_and_capped(tmp_path):
     cmd = headless.command("alerts", str(tmp_path), BG, claude="claude")
+    assert "--no-session-persistence" in cmd
+    assert "--no-session-persistence" not in headless.command("alerts", str(tmp_path),
+                                                              dict(BG, keep_sessions=True))
     assert cmd[:2] == ["claude", "-p"]
     assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"
     assert cmd[cmd.index("--max-budget-usd") + 1] == str(BG["max_budget_usd"])
@@ -84,7 +87,16 @@ def test_a_run_posts_its_result_and_cost():
     write = lambda d: open(os.path.join(d, "result.json"), "w").write('[{"title": "a"}]')
     _runner({}, write, posted).run("alerts", {})
     assert posted == [("alerts", {"payload": [{"title": "a"}], "error": None, "cost": 0.5})]
+    assert os.listdir(headless.runs_dir()) == []  # a successful run leaves nothing behind
     assert headless.load_costs()["alerts"]["usd"] == 0.5
+
+
+def test_a_failed_run_keeps_its_folder_for_debugging():
+    posted = []
+    _runner({}, lambda d: open(os.path.join(d, "fail.txt"), "w").write("no access"), posted).run("questions", {})
+    assert posted[0][1]["error"] == "no access"
+    [kept] = os.listdir(headless.runs_dir())
+    assert sorted(os.listdir(os.path.join(headless.runs_dir(), kept))) == ["claude.json", "fail.txt"]
 
 
 def test_a_cancelled_run_posts_nothing():

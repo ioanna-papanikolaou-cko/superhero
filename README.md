@@ -110,9 +110,14 @@ Each run is locked down:
 
 It runs on your own Claude login and Slack connector. Each section shows what
 its last run cost ("checked 15:17 · $0.59"). A leftovers check costs about
-$0.30–0.60, and a busy alert or question channel costs more. The last 20 runs
-(the result and Claude's log) are kept in `~/.cache/superhero/runs/` for
-debugging.
+$0.30–0.60, and a busy alert or question channel costs more. Nothing is left behind by
+a run that worked: its result is kept with the week's data (see [What is kept
+between restarts](#what-is-kept-between-restarts)), and Claude Code keeps no
+transcript of it (`--no-session-persistence`). A run that failed keeps its
+folder in `~/.cache/superhero/runs/` (the last 10) with the reason and Claude's
+summary. To debug a run in depth, set `"keep_sessions": true` under
+`background` in `~/.config/superhero/settings.json`: Claude Code then keeps the
+full transcript, including the Slack text it read, under `~/.claude/projects/`.
 
 ## Install as a Claude Code plugin
 
@@ -457,7 +462,7 @@ known ones.
 | You see | Do this |
 |---|---|
 | "Waiting for a Claude session" on a section | Background jobs are off and no Claude Code session is listening. Run `/superhero` in a session and leave it open, or turn background jobs on with `superhero setup`. |
-| A section says a background run failed | The reason is on the page. Claude's log is in the newest folder under `~/.cache/superhero/runs/`. "hit its spending cap": raise it in `superhero setup`. |
+| A section says a background run failed | The reason is on the page. Claude's summary is in the newest folder under `~/.cache/superhero/runs/`; for the full transcript, turn on `keep_sessions` and run it again. "hit its spending cap": raise it in `superhero setup`. |
 | `superhero setup`'s Slack test says "no Slack access" | Connect Slack in Claude Code (claude.ai → Settings → Connectors), then run setup again. |
 | A GitHub banner with **Copy login command** | `gh` is signed out. Paste the command in a terminal, then click Refresh. |
 | A Drifts banner with **Sign in to Spacelift** | Click it and approve in the browser tab. Drifts reloads by itself. |

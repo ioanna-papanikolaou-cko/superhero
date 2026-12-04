@@ -22,6 +22,9 @@ DEFAULT_BACKGROUND = {
     # connector shows up as mcp__claude_ai_Slack__<tool>.
     "slack_tool_prefix": "mcp__claude_ai_Slack__",
     "timeout_minutes": 15,
+    # Keep Claude Code's transcript of each run (it holds the Slack text the run
+    # read). Off: nothing is kept once a run ends. Turn on only to debug a run.
+    "keep_sessions": False,
 }
 
 PERSON_KEYS = ("team_profile", "github_login", "spacelift_profile")

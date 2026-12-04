@@ -55,7 +55,9 @@ JOB_TOOLS = {
 # Never, whatever the job: no other shell, no web, no sub-agents.
 DENY = ("WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit")
 
-KEEP_RUNS = 20
+# Only failed runs keep their folder (result, Claude's summary and errors), for
+# debugging. A successful run's result is in the week's kept data, so its folder goes.
+KEEP_FAILED_RUNS = 10
 
 
 # ---------- the prompt ----------
@@ -173,7 +175,10 @@ def allowed_tools(job: str, run_dir: str, prefix: str) -> list[str]:
 
 
 def command(job: str, run_dir: str, bg: dict, claude: str = "claude") -> list[str]:
-    return [claude, "-p", "--output-format", "json",
+    # No transcript left in ~/.claude/projects unless asked for: large Slack results
+    # are still saved to a side file and readable during the run, then go with it.
+    keep = [] if bg.get("keep_sessions") else ["--no-session-persistence"]
+    return [claude, "-p", *keep, "--output-format", "json",
             "--model", str(bg["model"]),
             "--max-budget-usd", str(bg["max_budget_usd"]),
             "--permission-mode", "dontAsk",
@@ -190,7 +195,7 @@ def runs_dir() -> str:
     return d
 
 
-def _prune(keep: int = KEEP_RUNS) -> None:
+def _prune(keep: int = KEEP_FAILED_RUNS) -> None:
     d = runs_dir()
     old = sorted((os.path.join(d, n) for n in os.listdir(d)), key=os.path.getmtime)[:-keep]
     for p in old:
@@ -302,3 +307,5 @@ class Runner:
         if got["cost"] is not None:
             _save_cost(job, got["cost"])
         self.post(job, payload=got.get("payload"), error=got.get("error"), cost=got["cost"])
+        if not got.get("error"):
+            shutil.rmtree(run_dir, ignore_errors=True)

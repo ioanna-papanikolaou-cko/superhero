@@ -109,7 +109,8 @@ def slack_test(prefix: str, channel: str, model: str) -> tuple[bool, str]:
     """One tiny unattended Slack read through `claude -p`: proves background
     jobs can reach the Slack connector. Returns (ok, what happened)."""
     tool = prefix + "slack_search_channels"
-    out = _run(["claude", "-p", SLACK_TEST.format(tool=tool, channel=channel), "--output-format", "json",
+    out = _run(["claude", "-p", SLACK_TEST.format(tool=tool, channel=channel), "--no-session-persistence",
+                "--output-format", "json",
                 "--model", model, "--max-budget-usd", "1", "--permission-mode", "dontAsk",
                 "--allowedTools", tool,
                 "--disallowedTools", "Bash", "Read", "Edit", "Write", "WebFetch", "WebSearch", "Task"],
