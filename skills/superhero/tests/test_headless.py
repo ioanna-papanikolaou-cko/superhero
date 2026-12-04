@@ -120,3 +120,9 @@ def test_a_refused_tool_means_fail_not_an_empty_result(tmp_path):
     prompt = headless.build_prompt("leftovers", {}, str(tmp_path), now=NOW)
     assert "Never post a partial or empty result" in prompt
     assert "mcp__s__slack_search_public_and_private" in headless.allowed_tools("leftovers", str(tmp_path), "mcp__s__")
+
+
+def test_the_prompt_says_how_to_load_the_slack_tools(tmp_path):
+    prompt = headless.build_prompt("alerts", {}, str(tmp_path), now=NOW, prefix="mcp__s__")
+    assert "select:mcp__s__slack_search_channels," in prompt and "ToolSearch" in prompt
+    assert "mcp__s__slack_send_message_draft" not in prompt

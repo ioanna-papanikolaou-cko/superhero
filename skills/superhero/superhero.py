@@ -25,8 +25,11 @@ import profiles  # noqa: E402
 import settings  # noqa: E402
 
 BIN_DIR = os.path.join(os.path.expanduser("~"), ".local", "bin")
-SLACK_TEST = ('Call the Slack tool slack_search_channels with query "{channel}". Reply with only '
-              'the first matching channel name, or NO_SLACK_TOOL if you have no Slack tool.')
+# Connector tools are deferred: the model has to load them with ToolSearch before
+# calling them, and a weaker model gives up early unless told to look first.
+SLACK_TEST = ('Load the tool {tool} with ToolSearch (query "select:{tool}"), then call it with '
+              'query "{channel}". Reply with only the first matching channel name. Reply '
+              'NO_SLACK_TOOL only if ToolSearch cannot find that tool.')
 
 
 # ---------- small helpers ----------
@@ -105,9 +108,10 @@ def check_tools() -> dict:
 def slack_test(prefix: str, channel: str, model: str) -> tuple[bool, str]:
     """One tiny unattended Slack read through `claude -p`: proves background
     jobs can reach the Slack connector. Returns (ok, what happened)."""
-    out = _run(["claude", "-p", SLACK_TEST.format(channel=channel), "--output-format", "json",
+    tool = prefix + "slack_search_channels"
+    out = _run(["claude", "-p", SLACK_TEST.format(tool=tool, channel=channel), "--output-format", "json",
                 "--model", model, "--max-budget-usd", "1", "--permission-mode", "dontAsk",
-                "--allowedTools", prefix + "slack_search_channels",
+                "--allowedTools", tool,
                 "--disallowedTools", "Bash", "Read", "Edit", "Write", "WebFetch", "WebSearch", "Task"],
                timeout=180)
     if not out or out.returncode != 0:
