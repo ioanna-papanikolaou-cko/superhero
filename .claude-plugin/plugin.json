@@ -1,0 +1,28 @@
+{
+  "name": "superhero-plugin",
+  "description": "Adds /superhero, a local browser dashboard for the superhero (off-call) shift: unhandled alerts, unanswered questions, last week's leftovers, the team's bot PRs (with Merge and Re-run), second reviews and Spacelift drifts, with Alfred the butler summing it up. Adds /superhero-recap, which drafts the end-of-week recap and handover for Slack. Never sends anything to Slack on its own.",
+  "version": "0.1.0",
+  "userConfig": {
+    "team_profile": {
+      "type": "string",
+      "title": "Team profile",
+      "description": "Which team's scope to use (a key in skills/superhero/profiles.py). Leave empty for issuing-payments.",
+      "default": "",
+      "required": false
+    },
+    "github_login": {
+      "type": "string",
+      "title": "GitHub login",
+      "description": "Your GitHub login, used for second reviews and the recap's 'what I did'. Leave empty to use whoever gh is signed in as.",
+      "default": "",
+      "required": false
+    },
+    "spacelift_profile": {
+      "type": "string",
+      "title": "Spacelift profile",
+      "description": "Your spacectl profile name, used by the Sign in to Spacelift button. Leave empty for 'cko-issuing'.",
+      "default": "",
+      "required": false
+    }
+  }
+}
