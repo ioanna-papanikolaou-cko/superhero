@@ -118,7 +118,7 @@ code{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--
 .nav-n{font-size:11px;font-weight:700;min-width:20px;height:18px;line-height:18px;padding:0 6px;text-align:center;
   border-radius:9px;background:var(--fg);color:var(--bg);}
 .nav-n:empty{background:none;}
-.nav-n[data-state="zero"]{background:none;color:var(--muted);font-weight:500;}
+.nav-n[data-state="zero"],.nav-n[data-state="old"]{background:none;color:var(--muted);font-weight:500;}
 .nav-n[data-state="error"]{background:var(--hero);color:#fff;}
 .side a.is-current .nav-n[data-state="done"]{background:var(--on-yellow);color:var(--yellow);}
 .side a.is-current .nav-n[data-state="zero"]{color:var(--on-yellow);}
@@ -237,11 +237,31 @@ tbody tr:hover td{background:color-mix(in srgb,var(--yellow) 16%,transparent);}
 .when{color:var(--muted);white-space:nowrap;}
 td.chan{white-space:nowrap;}
 .age-row td{color:var(--muted);font-size:12px;padding-top:14px;background:none !important;}
+/* a fold under a table: older alerts, the blocked bot PRs */
+.age-toggle{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:12px;font-weight:600;
+  color:var(--muted);background:none;border:0;padding:4px 0;cursor:pointer;}
+.age-toggle::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;
+  transform:rotate(-45deg);transition:transform .18s ease;}
+.age-toggle[aria-expanded="true"]::after{transform:rotate(45deg);margin-top:-3px;}
+.age-toggle:hover{color:var(--fg);text-decoration:underline;text-underline-offset:3px;}
+.age-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px;}
+.pr-quiet{border-top:1px solid var(--line);padding-top:6px;}
+/* repeats of one alert, folded under the newest */
+.grp{margin-top:3px;font-size:12px;color:var(--muted);}
+.grp>summary{cursor:pointer;width:fit-content;}
+.grp>summary:hover{color:var(--fg);}
+.grp ul{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:2px 14px;}
+.grp a{color:var(--muted);}
 tr.aged td,tr.aged a{color:var(--muted);}
 .q-row{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;}
 .q-row:last-child{border-bottom:0;}
 .q-row .kind{color:var(--muted);flex:0 0 68px;}
 .q-row .when{margin-left:auto;}
+/* a leftover another section already lists: muted, with the way there */
+.q-row.is-dup>a[data-item],.q-row.is-dup>span:not(.kind){color:var(--muted);}
+.also{font-size:11px;font-weight:600;white-space:nowrap;color:var(--muted);text-decoration:underline;
+  text-decoration-color:var(--line);text-underline-offset:3px;}
+.also:hover{color:var(--fg);text-decoration-color:currentColor;}
 
 /* status: dot + word, one vocabulary for checks, mergeability, verdicts */
 .st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
@@ -324,8 +344,30 @@ td.r,th.r{text-align:right;padding-right:18px;}
   details.section>summary{flex-wrap:nowrap;}
   .se-title{white-space:normal;font-size:18px;}
   th,td{padding-right:8px;}
-  .table-wrap table{min-width:620px;}
   .pr-sort{margin-left:0;}
+  .q-row{flex-wrap:wrap;gap:4px 10px;}
+  .q-row>a{min-width:0;overflow-wrap:anywhere;}
+}
+/* phones: each table row becomes a short card, the row's subject first and
+   its status on a line under it, so nothing hides off to the right */
+@media(max-width:600px){
+  .table-wrap table,.table-wrap tbody,.table-wrap tr{display:block;}
+  .table-wrap tbody[hidden]{display:none;}
+  .table-wrap thead{display:none;}
+  .table-wrap tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:8px 0;
+    border-bottom:1px solid var(--line);}
+  .table-wrap tbody tr:last-child{border-bottom:0;}
+  .table-wrap td{display:block;border:0;padding:0;height:auto !important;font-size:12px;}
+  .table-wrap td.main{order:-1;flex:1 0 100%;font-size:13px;overflow-wrap:anywhere;}
+  .table-wrap td[colspan]{flex:1 0 100%;}
+  .table-wrap td[data-label]::before{content:attr(data-label);color:var(--muted);margin-right:6px;}
+  .table-wrap td.chan{white-space:normal;}
+  #pr-tbody td,#pr-tbody td:first-child{padding:0;}
+  .q-row .kind{flex:0 0 auto;min-width:56px;}
+  .q-row>a[data-item],.q-row>span:not(.kind){flex:1 1 220px;}
+  #pr-tbody tr.row-ok td:first-child,#pr-tbody tr.row-bad td:first-child,
+  #pr-tbody tr.row-warn td:first-child{box-shadow:none;}
+  tbody tr:hover td{background:none;}
 }
 """
 
@@ -496,7 +538,14 @@ _PR_JS = r"""
     .call(document.querySelectorAll('input[name="'+name+'"]:checked')).map(function(c){return c.value;}); }
   var mergeOrder = {ready:0, conflicts:1, blocked:2};
   function byUpdated(a,b){ return ms(b.updated)-ms(a.updated); }
+  function needOrder(r){
+    if(r.mergeable === 'ready') return 0;
+    if(r.checks === 'failing') return 1;
+    if(r.mergeable === 'conflicts') return 2;
+    if(r.type === 'human') return 3;
+    return 4; }
   var sorters = {
+    'action':       function(a,b){ return (needOrder(a)-needOrder(b)) || byUpdated(a,b); },
     'mergeable':    function(a,b){ return ((mergeOrder[a.mergeable]??9)-(mergeOrder[b.mergeable]??9)) || byUpdated(a,b); },
     'updated-desc': byUpdated,
     'created-desc': function(a,b){ return ms(b.created)-ms(a.created); },
@@ -508,6 +557,11 @@ _PR_JS = r"""
   function ageOf(r){ var t = ms(r.created); if(!t) return '';
     var days = (Date.now()-t)/86400000;
     return days < 7 ? 'week' : (days <= 30 ? 'weeks' : 'month'); }
+  // Bot PRs nobody can act on yet (blocked, checks not failing) fold under the
+  // table while no filter is set: they are the backlog, not today's work.
+  var BOTS = ['dependabot','cerebro'], QKEY = 'superhero-pr-quiet';
+  function isQuiet(r){ return BOTS.indexOf(r.type) >= 0 && r.mergeable === 'blocked' && r.checks !== 'failing'; }
+  function showQuiet(){ try { return localStorage.getItem(QKEY) === 'shown'; } catch(e){ return false; } }
   function rowTone(r){
     if(r.mergeable === 'ready') return 'row-ok';
     if(r.checks === 'failing') return 'row-bad';
@@ -623,20 +677,35 @@ _PR_JS = r"""
   function apply(){
     if(!window.__LIVE_LOADED__){ skeleton(); return; }
     tbody.removeAttribute('aria-busy');
-    var teams = checked('team'), types = checked('type'), merges = checked('merge'), ages = checked('age');
+    var teams = checked('team'), types = checked('type'), merges = checked('merge'), ages = checked('age'),
+        checks = checked('checks');
+    var nActive = teams.length + types.length + merges.length + ages.length + checks.length;
     var rows = data().filter(function(r){
+      if(checks.length && checks.indexOf(r.checks)<0) return false;
       if(teams.length && !(r.team||'').split(', ').some(function(t){return teams.indexOf(t)>=0;})) return false;
       if(types.length && types.indexOf(r.type)<0) return false;
       if(merges.length && merges.indexOf(r.mergeable)<0) return false;
       if(ages.length && ages.indexOf(ageOf(r))<0) return false;
       return true;
     });
+    var all = data();
+    var quiet = nActive ? [] : rows.filter(isQuiet);
+    var qWrap = document.getElementById('pr-quiet'), qBtn = document.getElementById('pr-quiet-toggle');
+    var qOpen = showQuiet();
+    if(qWrap){
+      qWrap.hidden = !quiet.length;
+      if(qBtn){
+        qBtn.textContent = (qOpen ? 'Fold away the ' : 'Show the ') + quiet.length + ' blocked bot PR' + (quiet.length === 1 ? '' : 's');
+        qBtn.setAttribute('aria-expanded', qOpen ? 'true' : 'false');
+      }
+    }
+    if(quiet.length && !qOpen) rows = rows.filter(function(r){ return !isQuiet(r); });
     var s = sorters[document.getElementById('pr-sort').value];
     if(s) rows.sort(s);
     shown = rows;
-    var all = data();
     if(bulkBtn && !bulk){
-      var nReady = rows.filter(isReady).length, filtered = rows.length !== all.length;
+      // ready PRs are never folded, so only a filter makes this "shown"
+      var nReady = rows.filter(isReady).length, filtered = nActive > 0;
       bulkBtn.hidden = !window.__SERVED__ || !nReady;
       bulkBtn.textContent = filtered ? 'Merge '+nReady+' ready shown'
                                      : (nReady === 1 ? 'Merge the ready one' : 'Merge all '+nReady+' ready');
@@ -652,7 +721,6 @@ _PR_JS = r"""
     }
     var navN = document.getElementById('nav-n-prs');
     if(navN){ navN.textContent = all.length; navN.setAttribute('data-state', all.length ? 'done' : 'zero'); }
-    var nActive = teams.length + types.length + merges.length + ages.length;
     var activeEl = document.getElementById('pr-active');
     if(activeEl) activeEl.textContent = nActive ? nActive : '';
     var clearEl = document.getElementById('pr-clear');
@@ -661,15 +729,16 @@ _PR_JS = r"""
     var pages = Math.max(1, Math.ceil(rows.length/size));
     if(page >= pages) page = pages-1; if(page < 0) page = 0;
     var start = page*size, slice = rows.slice(start, start+size);
-    var none = all.length ? 'No PRs match these filters.' : 'No open PRs in the owned repos.';
+    var none = !all.length ? 'No open PRs in the owned repos.'
+             : (nActive ? 'No PRs match these filters.' : 'Nothing needs you here. The blocked bot PRs are folded below.');
     tbody.innerHTML = slice.map(function(r){
       var tone = rowTone(r);
       return '<tr'+(tone?' class="'+tone+'"':'')+'>'
         + '<td class="muted nowrap">'+esc(r.repo)+'</td>'
-        + '<td><a href="'+(SAFE_URL.test(r.url||'') ? esc(r.url) : '')+'" title="'+esc(r.team)+'">'+esc(r.title)+'</a>'
+        + '<td class="main"><a href="'+(SAFE_URL.test(r.url||'') ? esc(r.url) : '')+'" title="'+esc(r.team)+'">'+esc(r.title)+'</a>'
         + (r.type === 'human' ? '<span class="tag" title="Opened by a person, not a bot">human</span>' : '')+'</td>'
-        + '<td>'+checksCell(r)+'</td>'
-        + '<td class="num">'+appr(r)+'</td>'
+        + '<td data-label="Checks">'+checksCell(r)+'</td>'
+        + '<td class="num" data-label="Approvals">'+appr(r)+'</td>'
         + '<td><span class="merge-cell">'+st(r.mergeable, mergeTone[r.mergeable])+mergeBtn(r)+'</span></td>'
         + '<td class="when" title="opened '+esc(fmt(r.created))+'">'+esc(rel(r.created))+'</td>'
         + '</tr>';
@@ -689,6 +758,11 @@ _PR_JS = r"""
     if(toggle && panel) toggle.onclick = function(){
       panel.open = !panel.open; toggle.setAttribute('aria-expanded', panel.open ? 'true' : 'false');
     };
+    var qBtn = document.getElementById('pr-quiet-toggle');
+    if(qBtn) qBtn.onclick = function(){
+      try { localStorage.setItem(QKEY, showQuiet() ? 'folded' : 'shown'); } catch(e){}
+      apply();
+    };
     var clear = document.getElementById('pr-clear');
     if(clear) clear.onclick = function(){
       Array.prototype.slice.call(document.querySelectorAll('.pr-controls input[type=checkbox]'))
@@ -696,6 +770,15 @@ _PR_JS = r"""
       page = 0; apply();
     };
   }
+  // Alfred's "7 failing" / "2 ready to merge" links: jump to the PRs with that filter on.
+  document.addEventListener('click', function(ev){
+    var a = ev.target && ev.target.closest && ev.target.closest('a[data-pr-filter]');
+    if(!a) return;
+    var f = a.getAttribute('data-pr-filter').split(':');
+    Array.prototype.slice.call(document.querySelectorAll('.pr-controls input[type=checkbox]'))
+      .forEach(function(c){ c.checked = c.name === f[0] && c.value === f[1]; });
+    page = 0; apply();
+  });
   window.__superheroPR = { bind: bind, apply: function(){ page = 0; apply(); } };
   bind();
   apply();
@@ -727,7 +810,7 @@ _REFRESH_JS = r"""
     el.textContent = err ? '!' : n;
     el.setAttribute('data-state', err ? 'error' : (n ? 'done' : 'zero'));
   }
-  var NAMES = ['team','type','merge','age'], SELECTS = ['pr-sort','pr-page-size'];
+  var NAMES = ['team','type','merge','age','checks'], SELECTS = ['pr-sort','pr-page-size'];
   function snapshotControls(){
     var s = {checks:{}, vals:{}};
     NAMES.forEach(function(n){ s.checks[n] = Array.prototype.slice
@@ -932,7 +1015,27 @@ _SECTIONS_JS = r"""
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
   function stored(d){ try { return localStorage.getItem(KEY + d.getAttribute('data-key')); } catch(e){ return null; } }
   function store(d){ try { localStorage.setItem(KEY + d.getAttribute('data-key'), d.open ? 'open' : 'closed'); } catch(e){} }
+  // Older rows folded behind a divider (alerts from before the last off-call):
+  // folded until opened, and remembered per table.
+  var AKEY = 'superhero-aged-';
+  function agedOpen(k){ try { return localStorage.getItem(AKEY + k) === 'open'; } catch(e){ return false; } }
+  function applyAged(root){
+    Array.prototype.slice.call((root || document).querySelectorAll('button.age-toggle[data-age]')).forEach(function(b){
+      var k = b.getAttribute('data-age'), body = document.getElementById('aged-' + k), open = agedOpen(k);
+      if(body) body.hidden = !open;
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+  document.addEventListener('click', function(ev){
+    var b = ev.target.closest && ev.target.closest('button.age-toggle[data-age]');
+    if(!b) return;
+    var k = b.getAttribute('data-age');
+    try { localStorage.setItem(AKEY + k, agedOpen(k) ? 'closed' : 'open'); } catch(e){}
+    applyAged(document);
+  });
+  applyAged(document);
   function restore(d){
+    if(d && d.querySelector) applyAged(d);
     if(!d || d.tagName !== 'DETAILS' || !d.hasAttribute('data-key')) return;
     var v = stored(d);
     if(v === 'closed') d.open = false; else if(v === 'open') d.open = true;
@@ -1162,13 +1265,19 @@ def _ts_key(r: dict) -> float:
 
 
 def _aged_table(rows: list[dict], fresh_epoch: float | None,
-                headers: tuple[str, ...], cell_fn) -> str:
+                headers: tuple[str, ...], cell_fn, fold: str = "", group_fn=None) -> str:
     """One aligned table so columns line up across groups: fresh rows first
     (newest first), then — if any predate the last off-call — a full-width
-    divider row and the older rows, muted (also newest first)."""
+    divider row and the older rows, muted (also newest first).
+
+    `fold` (a key such as "alerts") folds the older rows behind the divider,
+    which becomes a toggle (remembered per key, see _SECTIONS_JS). `group_fn`
+    turns a sorted list of rows into the items to show (e.g. repeats grouped);
+    cell_fn then gets each item."""
     fresh, old = _split_by_age(rows, fresh_epoch)
     fresh.sort(key=_ts_key, reverse=True)
     old.sort(key=_ts_key, reverse=True)
+    items = group_fn or (lambda rs: rs)
     ncol = len(headers)
     head = "".join(f"<th>{escape(h)}</th>" for h in headers)
     note = ""
@@ -1176,15 +1285,24 @@ def _aged_table(rows: list[dict], fresh_epoch: float | None,
         # everything predates the last off-call: one note, no empty group or divider
         note = (f'<p class="age-note">{"Both" if len(old) == 2 else ("It is" if len(old) == 1 else f"All {len(old)}")}'
                 f'{" are" if len(old) != 1 else ""} from before the last off-call.</p>')
-        body = "".join(f"<tr>{cell_fn(r)}</tr>" for r in old)
-    else:
-        body = "".join(f"<tr>{cell_fn(r)}</tr>" for r in fresh)
-        if old:
+        body = "".join(f"<tr>{cell_fn(r)}</tr>" for r in items(old))
+        return (f'{note}<div class="table-wrap"><table><thead><tr>{head}</tr></thead>'
+                f'<tbody>{body}</tbody></table></div>')
+    body = "".join(f"<tr>{cell_fn(r)}</tr>" for r in items(fresh))
+    aged = ""
+    if old:
+        old_rows = "".join(f'<tr class="aged">{cell_fn(r)}</tr>' for r in items(old))
+        if fold:
+            label = f"{len(old)} from before the last off-call"
+            body += (f'<tr class="age-row"><td colspan="{ncol}"><button type="button" class="age-toggle" '
+                     f'data-age="{escape(fold)}" aria-expanded="false" aria-controls="aged-{escape(fold)}">'
+                     f'{escape(label)}</button></td></tr>')
+            aged = f'<tbody id="aged-{escape(fold)}" class="aged-body" hidden>{old_rows}</tbody>'
+        else:
             body += (f'<tr class="age-row"><td colspan="{ncol}">'
-                     'Before the last off-call</td></tr>')
-            body += "".join(f'<tr class="aged">{cell_fn(r)}</tr>' for r in old)
+                     'Before the last off-call</td></tr>') + old_rows
     return (f'{note}<div class="table-wrap"><table><thead><tr>{head}</tr></thead>'
-            f'<tbody>{body}</tbody></table></div>')
+            f'<tbody>{body}</tbody>{aged}</table></div>')
 
 
 def _earlier_suffix(rows: list[dict], fresh_epoch: float | None) -> str:
@@ -1195,10 +1313,47 @@ def _earlier_suffix(rows: list[dict], fresh_epoch: float | None) -> str:
     return f" · {len(old)} earlier" if old else ""
 
 
-def _alert_cells(r: dict) -> str:
+# What varies between repeats of one alert: counts, percentages and anything in
+# brackets ("(110x rows)", "[eu-west-1]"). Stripped, the rest names the alert.
+_ALERT_NOISE = re.compile(r"\([^)]*\)|\[[^\]]*\]|\d+(?:[.,:]\d+)*%?")
+
+
+def _alert_family(r: dict) -> tuple[str, str]:
+    t = _ALERT_NOISE.sub(" ", str(r.get("title", "")).lower())
+    return " ".join(t.split()), str(r.get("channel", ""))
+
+
+def group_alerts(rows: list[dict]) -> list[list[dict]]:
+    """Repeats of the same alert in the same channel, as one group each, in the
+    order of each group's newest row (rows come in newest first)."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        groups.setdefault(_alert_family(r), []).append(r)
+    return list(groups.values())
+
+
+def alert_split(model: dict) -> tuple[int, int]:
+    """(new, older) alert counts: new since the last off-call began, older from
+    before it. Without a boundary every alert counts as new."""
+    rows = (model.get("alerts") or {}).get("rows", [])
+    fresh, old = _split_by_age(rows, _fresh_epoch(model.get("window", {})))
+    return len(fresh), len(old)
+
+
+def _alert_cells(g) -> str:
+    """One alert, or a group of repeats: the newest leads, the rest fold under it."""
+    group = g if isinstance(g, list) else [g]
+    r = group[0]
+    more = ""
+    if len(group) > 1:
+        links = "".join(
+            f'<li><a href="{_href(x.get("permalink"))}" data-item>{escape(_fmt_ts(x.get("ts", "")))}</a></li>'
+            for x in group[1:])
+        more = (f'<details class="grp"><summary>{len(group)} times, first '
+                f'{escape(_fmt_ts(group[-1].get("ts", "")))}</summary><ul>{links}</ul></details>')
     return (
         f'<td class="when">{escape(_fmt_ts(r.get("ts", "")))}</td>'
-        f'<td><a href="{_href(r.get("permalink"))}" data-item>{escape(r.get("title", ""))}</a></td>'
+        f'<td class="main"><a href="{_href(r.get("permalink"))}" data-item>{escape(r.get("title", ""))}</a>{more}</td>'
         f'<td class="chan muted">{escape(r.get("channel", ""))}</td>'
     )
 
@@ -1214,7 +1369,7 @@ def _question_cells(r: dict, served: bool = False) -> str:
     return (
         f'<td>{_st(v, _VERDICT_TONE.get(v, "off"))}</td>'
         f'<td class="when">{escape(_fmt_ts(r.get("ts", "")))}</td>'
-        f'<td><a href="{_href(r.get("permalink"))}"{"" if v == "answered" else " data-item"}>'
+        f'<td class="main"><a href="{_href(r.get("permalink"))}"{"" if v == "answered" else " data-item"}>'
         f'{escape(r.get("text", ""))}</a></td>'
         f'<td class="chan"><span class="muted">{escape(r.get("channel", ""))}</span>{act}</td>'
     )
@@ -1271,15 +1426,50 @@ def leftover_keys(r: dict) -> set:
 
 
 
-def _leftovers_body(rows: list[dict], served: bool = False) -> str:
+# Live sections a leftover can turn up in again: (model key, link field, anchor, name).
+_ELSEWHERE = (("alerts", "permalink", "sec-alerts", "Alerts"),
+              ("questions", "permalink", "sec-questions", "Questions"),
+              ("prs", "url", "sec-prs", "Open PRs"),
+              ("drifts", "url", "sec-drifts", "Drifts"))
+
+
+def leftovers_elsewhere(model: dict) -> dict[str, tuple[str, str]]:
+    """Leftovers that another section already lists (the same question, drift,
+    PR or alert), by leftover key → (anchor, section name). They stay in the
+    list, marked, but are not counted twice."""
+    live: dict[str, tuple[str, str]] = {}
+    for key, field, anchor, name in _ELSEWHERE:
+        for r in (model.get(key) or {}).get("rows", []):
+            u = norm_url(r.get(field))
+            if u:
+                live.setdefault(u, (anchor, name))
+    out = {}
+    for r in (model.get("leftovers") or {}).get("rows", []):
+        hit = next((live[k] for k in sorted(leftover_keys(r)) if k in live), None)
+        if hit:
+            out[leftover_key(r)] = hit
+    return out
+
+
+def _leftovers_body(rows: list[dict], served: bool = False,
+                    elsewhere: dict[str, tuple[str, str]] | None = None) -> str:
+    """Leftover rows; any another section already lists sink to the bottom,
+    muted, with a link to where it is."""
+    elsewhere = elsewhere or {}
+    own = [r for r in rows if leftover_key(r) not in elsewhere]
+    dup = [r for r in rows if leftover_key(r) in elsewhere]
     out = []
-    for r in rows:
+    for r in own + dup:
         kind = r.get("kind", "note")
         text = escape(r.get("text", ""))
         label = f'<a href="{_href(r.get("url"))}" data-item>{text}</a>' if _href(r.get("url")) else f"<span>{text}</span>"
+        where = elsewhere.get(leftover_key(r))
+        also = (f'<a class="also" href="#{where[0]}" target="_self">also in {escape(where[1])}</a>'
+                if where else "")
         done = (f'<button type="button" class="btn btn-sm not-ours" data-done="{escape(leftover_key(r))}" '
                 'title="Dealt with: stop showing it and leave it out of the recap">Done</button>') if served else ""
-        out.append(f'<div class="q-row"><span class="kind">{escape(kind)}</span>{label}{done}</div>')
+        cls = "q-row is-dup" if where else "q-row"
+        out.append(f'<div class="{cls}"><span class="kind">{escape(kind)}</span>{label}{also}{done}</div>')
     return "".join(out)
 
 
@@ -1305,11 +1495,13 @@ def pr_controls_html(rows: list[dict]) -> str:
     teams = _distinct(t for r in rows for t in split_teams(r))
     types = _distinct(r.get("type", "") for r in rows)
     merges = _distinct(r.get("mergeable", "") for r in rows)
+    checks = [c for c in ("failing", "pending", "passing", "none") if any(r.get("checks") == c for r in rows)]
     ages = [a for a in _AGES if any(_age_of(r) == a for r in rows)]
     counts = {
         "team": {t: sum(1 for r in rows if t in split_teams(r)) for t in teams},
         "type": {t: sum(1 for r in rows if r.get("type") == t) for t in types},
         "merge": {m: sum(1 for r in rows if r.get("mergeable") == m) for m in merges},
+        "checks": {c: sum(1 for r in rows if r.get("checks") == c) for c in checks},
         "age": {a: sum(1 for r in rows if _age_of(r) == a) for a in ages},
     }
 
@@ -1321,12 +1513,14 @@ def pr_controls_html(rows: list[dict]) -> str:
 
     return (
         '<div class="pr-controls">'
-        + group("pr-f-merge", "Status", "merge", merges)
+        + group("pr-f-checks", "Checks", "checks", checks)
+        + group("pr-f-merge", "Mergeable", "merge", merges)
         + group("pr-f-type", "Type", "type", types)
         + group("pr-f-team", "Team", "team", teams)
         + group("pr-f-age", "Opened", "age", ages, _AGES)
         + '<button type="button" id="pr-clear" class="btn btn-sm btn-quiet" hidden>Clear filters</button>'
         '<label class="pr-sort f-group"><span class="f-label">Sort</span><select id="pr-sort">'
+        '<option value="action">Needs you first</option>'
         '<option value="mergeable">Ready to merge first</option>'
         '<option value="updated-desc">Recently updated</option>'
         '<option value="created-desc">Newest opened</option>'
@@ -1360,6 +1554,8 @@ def _prs_body(rows: list[dict] | None, error: str | None = None, served: bool = 
         '<div class="table-wrap"><table><thead><tr><th>Repo</th><th>Pull request</th>'
         '<th>Checks</th><th>Approvals</th><th>Mergeable</th><th>Opened</th></tr></thead>'
         '<tbody id="pr-tbody"></tbody></table></div>'
+        '<div id="pr-quiet" class="pr-quiet" hidden><button type="button" id="pr-quiet-toggle" '
+        'class="age-toggle" aria-expanded="false"></button></div>'
         '<div class="pager"><button id="pr-prev" class="btn btn-sm">Previous</button>'
         '<span id="pr-page-info"></span><button id="pr-next" class="btn btn-sm">Next</button>'
         '<label class="per">Per page <select id="pr-page-size">'
@@ -1598,18 +1794,27 @@ def _job_copy(key: str, model: dict) -> dict:
     }[key]
 
 
-def _job_rows_body(key: str, rows: list[dict], fresh_epoch: float | None, served: bool = False) -> str:
+def _job_rows_body(key: str, rows: list[dict], fresh_epoch: float | None, served: bool = False,
+                   elsewhere: dict | None = None) -> str:
     if key == "alerts":
-        return _aged_table(rows, fresh_epoch, ("When", "Alert", "Channel"), _alert_cells)
+        return _aged_table(rows, fresh_epoch, ("When", "Alert", "Channel"), _alert_cells,
+                           fold="alerts", group_fn=group_alerts)
     if key == "questions":
         heads = ("Verdict", "When", "Question", "Channel")
         return _aged_table(rows, fresh_epoch, heads, lambda r: _question_cells(r, served))
-    return _leftovers_body(rows, served)
+    return _leftovers_body(rows, served, elsewhere)
 
 
-def _job_chip(key: str, rows: list[dict], fresh_epoch: float | None) -> str:
+def _job_chip(key: str, rows: list[dict], fresh_epoch: float | None,
+              elsewhere: dict | None = None) -> str:
     if key == "leftovers":
-        return f"{len(rows)} open"
+        dup = sum(1 for r in rows if leftover_key(r) in (elsewhere or {}))
+        return f"{len(rows) - dup} open" + (f" · {dup} listed elsewhere" if dup else "")
+    if key == "alerts":
+        fresh, old = _split_by_age(rows, fresh_epoch)
+        if old:
+            return (f"{len(fresh)} new · " if fresh else "") + f"{len(old)} earlier"
+        return _plural(len(rows), "alert", "alerts")
     noun = {"alerts": ("alert", "alerts"), "questions": ("question", "questions")}[key]
     chip = f"{len(rows)} {noun[len(rows) != 1]}"
     if key == "questions":
@@ -1646,13 +1851,14 @@ def job_section_html(key: str, model: dict) -> str:
     section = model.get(key)
     fresh_epoch = _fresh_epoch(model.get("window", {}))
     served = bool(model.get("served"))
+    elsewhere = leftovers_elsewhere(model) if key == "leftovers" else None
 
     if not served:  # static page: whatever the model holds, no buttons
         if section is None:
             return ""
         return _section(copy["title"], copy["hint"], section,
-                        lambda rows: _job_rows_body(key, rows, fresh_epoch), anchor, key,
-                        _job_chip(key, section.get("rows", []), fresh_epoch), empty=copy["empty"])
+                        lambda rows: _job_rows_body(key, rows, fresh_epoch, elsewhere=elsewhere), anchor, key,
+                        _job_chip(key, section.get("rows", []), fresh_epoch, elsewhere), empty=copy["empty"])
 
     job = (model.get("jobs") or {}).get(key) or {}
     status = job.get("status", "idle")
@@ -1669,7 +1875,7 @@ def job_section_html(key: str, model: dict) -> str:
             state = f'<span class="job-status" role="status"><span class="spin"></span>{escape(words)}</span>'
         extra = state + _job_btn(key, "Cancel", "cancel", quiet=True)
         body = (_NO_LISTENER if waiting else "") + (
-            f'<div class="is-refreshing">{_job_rows_body(key, rows, fresh_epoch, served)}</div>' if rows
+            f'<div class="is-refreshing">{_job_rows_body(key, rows, fresh_epoch, served, elsewhere)}</div>' if rows
             else ("" if waiting else _SKELETON))
         return _details(copy["title"], copy["hint"], anchor, key, "", body, extra=extra)
 
@@ -1692,8 +1898,8 @@ def job_section_html(key: str, model: dict) -> str:
         return _quiet_section(copy["title"], copy["hint"], section.get("note") or copy["empty"],
                               anchor, key, extra=f'<span class="sec-sum">{zero}</span>' + again, after=left_out)
     return _details(copy["title"], copy["hint"], anchor, key,
-                    _job_chip(key, rows, fresh_epoch),
-                    _job_rows_body(key, rows, fresh_epoch, served) + left_out, extra=again)
+                    _job_chip(key, rows, fresh_epoch, elsewhere),
+                    _job_rows_body(key, rows, fresh_epoch, served, elsewhere) + left_out, extra=again)
 
 
 def _left_out_html(rows: list[dict]) -> str:
@@ -1746,8 +1952,15 @@ def nav_counts(model: dict) -> dict:
             out[key] = {"n": "!", "state": "error"}
         elif section is None:
             out[key] = {"n": "", "state": "busy" if (live and model.get("served")) else "idle"}
+        elif key == "alerts":
+            # the badge counts new alerts; older ones only when nothing is new
+            fresh, old = alert_split(model)
+            out[key] = ({"n": str(fresh), "state": "done"} if fresh
+                        else {"n": str(old), "state": "old"} if old else {"n": "0", "state": "zero"})
         else:
             n = len(section.get("rows", []))
+            if key == "leftovers":
+                n -= len(leftovers_elsewhere(model))
             out[key] = {"n": str(n), "state": "done" if n else "zero"}
     return out
 
@@ -1833,8 +2046,11 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def _jump(anchor: str, text: str) -> str:
-    return f'<a class="jump" href="#{anchor}" target="_self">{escape(text)}</a>'
+def _jump(anchor: str, text: str, pr_filter: str = "") -> str:
+    """A count that links to its section; `pr_filter` ("checks:failing") also
+    turns that PR filter on (see _PR_JS)."""
+    f = f' data-pr-filter="{escape(pr_filter)}"' if pr_filter else ""
+    return f'<a class="jump" href="#{anchor}" target="_self"{f}>{escape(text)}</a>'
 
 
 def _and(parts: list[str]) -> str:
@@ -1866,9 +2082,9 @@ def _brief_github(view: dict, now: datetime) -> str:
         else:
             bits = []
             if ready:
-                bits.append(_jump("sec-prs", f"{ready} ready to merge"))
+                bits.append(_jump("sec-prs", f"{ready} ready to merge", "merge:ready"))
             if failing:
-                bits.append(_jump("sec-prs", f"{failing} failing"))
+                bits.append(_jump("sec-prs", f"{failing} failing", "checks:failing"))
             line = f"{escape(_plural(len(rows), 'PR is', 'PRs are'))} open"
             line += (": " + _and(bits) + ".") if bits else ", none ready yet."
     extra = []
@@ -1892,6 +2108,30 @@ _SLACK_PHRASE = {
     "questions": ("sec-questions", "question still open", "questions still open", "no open questions"),
     "leftovers": ("sec-leftovers", "leftover from last week", "leftovers from last week", "no leftovers"),
 }
+
+
+def _slack_count(view: dict, k: str) -> int:
+    """How many questions or leftovers Alfred reports: open questions only, and
+    leftovers not already listed in another section."""
+    rows = (view.get(k) or {}).get("rows", [])
+    if k == "questions":
+        return sum(1 for r in rows if r.get("verdict") != "answered")
+    if k == "leftovers":
+        return len(rows) - len(leftovers_elsewhere(view))
+    return len(rows)
+
+
+def _alerts_phrase(view: dict) -> str:
+    """Alerts as Alfred says them: the new ones lead, older ones in brackets."""
+    fresh, old = alert_split(view)
+    if not old:
+        return (_jump("sec-alerts", _plural(fresh, "alert nobody has touched", "alerts nobody has touched"))
+                if fresh else "no stray alerts")
+    older = _jump("sec-alerts", f"{old} older")
+    if not fresh:
+        return f"no new alerts ({older} still open)"
+    return (_jump("sec-alerts", _plural(fresh, "new alert nobody has touched", "new alerts nobody has touched"))
+            + f" ({older} still open)")
 
 
 def _slack_state(view: dict) -> str:
@@ -1927,10 +2167,11 @@ def _brief_slack(view: dict) -> tuple[str, str]:
     parts = []
     for k in checked:
         anchor, one, many, none = _SLACK_PHRASE[k]
-        rows = view[k].get("rows", [])
-        if k == "questions":
-            rows = [r for r in rows if r.get("verdict") != "answered"]
-        parts.append(_jump(anchor, _plural(len(rows), one, many)) if rows else escape(none))
+        if k == "alerts":
+            parts.append(_alerts_phrase(view))
+            continue
+        n = _slack_count(view, k)
+        parts.append(_jump(anchor, _plural(n, one, many)) if n else escape(none))
     line = "In Slack: " + _and(parts) + "."
     rest = [k for k in _SLACK_PHRASE if k not in checked]
     if rest:
@@ -2013,9 +2254,9 @@ def _brief_compact(view: dict) -> str:
         failing = sum(1 for r in rows if r.get("checks") == "failing")
         bits.append(_jump("sec-prs", _plural(len(rows), "PR", "PRs")))
         if ready:
-            bits.append(_jump("sec-prs", f"{ready} ready"))
+            bits.append(_jump("sec-prs", f"{ready} ready", "merge:ready"))
         if failing:
-            bits.append(_jump("sec-prs", f"{failing} failing"))
+            bits.append(_jump("sec-prs", f"{failing} failing", "checks:failing"))
     waiting = len((view.get("await_second") or {}).get("rows", []))
     if waiting:
         bits.append(_jump("sec-await", f"{waiting} second review"))
@@ -2024,11 +2265,16 @@ def _brief_compact(view: dict) -> str:
         bits.append(_jump("sec-drifts", _plural(drifts, "drift", "drifts")))
     for k in _SLACK_PHRASE:
         if view.get(k) is not None:
-            rows = view[k].get("rows", [])
-            if k == "questions":
-                rows = [r for r in rows if r.get("verdict") != "answered"]
-            if rows:
-                bits.append(_jump(_SLACK_PHRASE[k][0], _plural(len(rows), k.rstrip("s"), k)))
+            if k == "alerts":
+                fresh, old = alert_split(view)
+                if fresh:
+                    bits.append(_jump("sec-alerts", f"{fresh} new " + ("alert" if fresh == 1 else "alerts")))
+                elif old:
+                    bits.append(_jump("sec-alerts", f"{old} older " + ("alert" if old == 1 else "alerts")))
+                continue
+            n = _slack_count(view, k)
+            if n:
+                bits.append(_jump(_SLACK_PHRASE[k][0], _plural(n, k.rstrip("s"), k)))
     return " · ".join(bits)
 
 

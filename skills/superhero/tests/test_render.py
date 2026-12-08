@@ -496,18 +496,20 @@ def _split_model(**kw):
 
 def test_old_items_land_under_the_divider():
     html = render_dashboard(_split_model())
-    assert "Before the last off-call" in html
-    # fresh item appears before the divider, old item after it
+    # questions: fresh item before the divider, old item after it
     div = html.index("Before the last off-call")
-    assert html.index("FRESH alert") < div < html.index("OLD alert")
-    # old rows are wrapped in the dimmed group
+    assert html.index("FRESH q") < div < html.index("OLD q")
+    # alerts: the older ones fold behind a toggle, in their own hidden group
+    tog = html.index("1 from before the last off-call")
+    assert html.index("FRESH alert") < tog < html.index("OLD alert")
+    assert '<tbody id="aged-alerts" class="aged-body" hidden>' in html
     assert 'class="aged"' in html
 
 
 def test_section_chip_notes_earlier_count():
     html = render_dashboard(_split_model())
     # one old alert, one old question → chips get a "· 1 earlier" suffix
-    assert "2 alerts · 1 earlier" in html                # alerts chip
+    assert "1 new · 1 earlier" in html                   # alerts chip leads with the new ones
     assert "2 questions · 2 unanswered · 1 earlier" in html  # questions chip keeps its own suffix
 
 
@@ -519,7 +521,7 @@ def test_only_old_rows_get_one_note_and_no_divider():
     html = render_dashboard(m)
     assert "It is from before the last off-call." in html
     assert "Nothing new since the last off-call." not in html and 'class="age-row"' not in html
-    assert "OLD only" in html and "1 alert · all earlier" in html
+    assert "OLD only" in html and ">1 earlier<" in html
 
 
 def test_no_fresh_start_keeps_everything_fresh():
@@ -732,3 +734,49 @@ def test_only_spacelift_drift_notices_are_dropped():
 def test_unreadable_stacks_are_named_not_hidden():
     html = render.drifts_body([], ["payments-rds-prod"])
     assert "Couldn't check 1 unconfirmed stack" in html and "No drift" not in html
+
+
+def test_alfred_and_nav_count_new_alerts_only():
+    m = _split_model()
+    html = render.alfred_html(m)
+    assert "1 new alert nobody has touched" in html and "1 older</a> still open" in html
+    assert render.nav_counts(m)["alerts"] == {"n": "1", "state": "done"}
+    # nothing new: the badge shows the older count, muted
+    m["alerts"]["rows"] = m["alerts"]["rows"][:1]
+    assert render.nav_counts(m)["alerts"] == {"n": "1", "state": "old"}
+    assert "no new alerts" in render.alfred_html(m)
+
+
+def test_repeated_alerts_fold_into_one_row():
+    rows = [{**alert_row(title=t, ts=ts), "permalink": u} for t, ts, u in (
+        ("Monte Carlo: clearing vs dispute (110x rows)", "300", "https://x/3"),
+        ("Monte Carlo: clearing vs dispute (12x rows)", "200", "https://x/2"),
+        ("Reconciler stalled", "100", "https://x/1"))]
+    groups = render.group_alerts(rows)
+    assert [len(g) for g in groups] == [2, 1]
+    cells = render._alert_cells(groups[0])
+    assert "2 times, first" in cells and 'href="https://x/2" data-item' in cells
+
+
+def test_leftovers_already_listed_elsewhere_are_marked_not_counted():
+    m = model(questions=1)
+    q = m["questions"]["rows"][0]
+    m["leftovers"] = {"rows": [{"kind": "question", "text": "same q", "url": q["permalink"]},
+                               {"kind": "note", "text": "just a note", "url": ""}], "error": None}
+    assert len(render.leftovers_elsewhere(m)) == 1
+    assert render.nav_counts(m)["leftovers"]["n"] == "1"
+    html = render_dashboard(m)
+    assert "also in Questions" in html and "1 open · 1 listed elsewhere" in html
+
+
+def test_pr_controls_offer_a_checks_filter_and_needs_you_sort():
+    rows = [pr_row(checks="failing"), pr_row(checks="passing")]
+    html = render.pr_controls_html(rows)
+    assert 'name="checks" value="failing"' in html
+    assert html.index('value="action"') < html.index('value="mergeable"')
+
+
+def test_alfred_failing_link_turns_on_the_filter():
+    m = model(prs=1)
+    m["prs"]["rows"][0]["checks"] = "failing"
+    assert 'data-pr-filter="checks:failing"' in render.alfred_html(m)
